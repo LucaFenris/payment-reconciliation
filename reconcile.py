@@ -7,27 +7,34 @@ Rules (from the finance team):
    Rates come from the merchant contract as text, for example "2.9".
 """
 
+from fractions import Fraction
+
 
 def find_unsettled(payments, settlements):
     """Ids of the payments with no matching settlement, in the order of `payments`.
 
     payments and settlements are lists of dicts: {"payment_id": str, "amount_cents": int}.
+    Settlement pairs are indexed for fast lookups, even for large files.
     """
-    unsettled = []
-    for p in payments:
-        settled = False
-        for s in settlements:
-            if s["payment_id"] == p["payment_id"]:
-                settled = True
-                break
-        if not settled:
-            unsettled.append(p["payment_id"])
-    return unsettled
+    settlement_pairs = {(s["payment_id"], s["amount_cents"]) for s in settlements}
+    return [
+        p["payment_id"]
+        for p in payments
+        if (p["payment_id"], p["amount_cents"]) not in settlement_pairs
+    ]
 
 
 def merchant_fee_cents(amount_cents, rate_percent):
-    """Fee in whole cents for one payment. rate_percent is text, for example "2.9"."""
-    return round(amount_cents * float(rate_percent) / 100)
+    """Calculate the fee in whole cents using the contract rate as text.
+
+    Fractions keep the rate exact. A remainder of at least half a cent rounds
+    away from zero: for example, 2.5 cents becomes 3 cents.
+    """
+    fee_cents = amount_cents * Fraction(rate_percent) / 100
+    whole_cents, remainder = divmod(abs(fee_cents.numerator), fee_cents.denominator)
+    if remainder * 2 >= fee_cents.denominator:
+        whole_cents += 1
+    return -whole_cents if fee_cents < 0 else whole_cents
 
 
 if __name__ == "__main__":
